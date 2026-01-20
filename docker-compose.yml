@@ -1,0 +1,40 @@
+version: "3.8"
+
+services:
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: n8n
+    restart: unless-stopped
+
+    ports:
+      - "5678:5678"
+
+    environment:
+      # 타임존
+      TZ: Asia/Seoul
+      GENERIC_TIMEZONE: Asia/Seoul
+      NODE_ENV: production
+
+      # n8n 기본 설정
+      N8N_HOST: ${N8N_HOST}
+      N8N_PROTOCOL: ${N8N_PROTOCOL}
+
+      # 추후 리버스 프록시나 도메인 쓸 때는 여기 값을 바꾸면 됨
+      # - WEBHOOK_URL=https://your-domain.com/
+      WEBHOOK_URL: ${WEBHOOK_URL}
+
+      # 인증 설정
+      N8N_BASIC_AUTH_ACTIVE: ${N8N_BASIC_AUTH_ACTIVE}
+      N8N_BASIC_AUTH_USER: ${N8N_BASIC_AUTH_USER}
+      N8N_BASIC_AUTH_PASSWORD: ${N8N_BASIC_AUTH_PASSWORD}
+
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}
+
+    volumes:
+      # n8n 자체 설정/워크플로우 저장
+      - n8n_data:/home/node/.n8n
+      # 크롤링 결과/SQLite/DuckDB 파일 등 저장용 로컬 폴더
+      - ./data:/data
+
+volumes:
+  n8n_data:

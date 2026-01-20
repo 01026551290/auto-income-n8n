@@ -1,0 +1,556 @@
+{
+  "name": "crawl_initial",
+  "nodes": [
+    {
+      "parameters": {
+        "jsCode": "// 각 아이템에서 필요한 필드만 뽑아서 구조화\n// items[i].json.hits 배열에서 꺼냄\n\nconst results = [];\n\nconst hits = items[0].json.hits || [];\n\nfor (const h of hits) {\n  results.push({\n    json: {\n      source: 'hn_stock',            // 나중에 'naver_news' 등으로 변경\n      title: h.title || '',\n      url: h.url || '',\n      created_at: h.created_at || '',\n      crawled_at: new Date().toISOString()\n    }\n  });\n}\n\nreturn results;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        592,
+        320
+      ],
+      "id": "7e1d6665-6e4a-4c94-bb9b-067c4d641165",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -64
+      ],
+      "id": "a336e52a-d2cd-4256-b2a2-08eba8486731",
+      "name": "크롤링 트리거"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8001/insert/batch/news",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        2528,
+        0
+      ],
+      "id": "2ad5bdfd-36e9-40b8-804b-59f206f1003e",
+      "name": "디비 저장"
+    },
+    {
+      "parameters": {
+        "jsCode": "// 현재 INPUT = 여러 개의 item\n// 그걸 배열로 묶어서 items: [] 형태를 만든다.\n\nconst all = $input.all();  // [ {json: {...}}, {json: {...}}, ... ]\n\n// json만 뽑아서 배열로 만들기\nconst items = all.map(x => x.json);\n\n// Output을 1개 item으로만 반환\nreturn [\n  {\n    json: {\n      items\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        912,
+        336
+      ],
+      "id": "61b85813-adde-438a-bb8e-0c93000a5032",
+      "name": "json 합치기"
+    },
+    {
+      "parameters": {
+        "jsCode": "const all = $input.all();\n\nreturn [\n  {\n    json: {\n      items: all.map(e => e.json)\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2048,
+        -224
+      ],
+      "id": "596a28f6-d1a9-4714-9676-1df835ead8ec",
+      "name": "합치기"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const d = $json.news;\n\n// content 배열에서 type === \"text\" 인 것만 골라서 합치기\nlet textBlocks = [];\n\nif (Array.isArray(d.content)) {\n  for (const block of d.content) {\n    if (block.type === \"text\" && block.content.trim().length > 0) {\n      textBlocks.push(block.content.trim());\n    }\n  }\n}\n\nconst finalContent = textBlocks.join(\"\\n\");\n\n// 텍스트가 거의 없으면(이미지 카드 뉴스 등) 스킵\nif (!finalContent || finalContent.length < 20) {\n  return null;   // <-- null 로 변경!!\n}\n\nreturn {\n  json: {\n    source: \"saveticker_news\",\n    title: d.title,\n    url: `https://www.saveticker.com/app/news/${d.id}`,\n    content: finalContent,\n    created_at: d.created_at\n      ? new Date(d.created_at).toISOString()\n      : new Date().toISOString(),\n    crawled_at: new Date().toISOString()\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1552,
+        -336
+      ],
+      "id": "e86e57c2-99f2-4962-a4b4-77cff2fd523b",
+      "name": "json parse"
+    },
+    {
+      "parameters": {
+        "url": "https://api.saveticker.com/api/news/list",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "page",
+              "value": "1"
+            },
+            {
+              "name": "page_size",
+              "value": "100"
+            },
+            {
+              "name": "sort",
+              "value": "created_at_desc"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -96,
+        -336
+      ],
+      "id": "71d7080e-f273-4576-9dd8-9f4eb6b9f464",
+      "name": "세이브티커(뉴스)"
+    },
+    {
+      "parameters": {
+        "url": "https://api.saveticker.com/api/community/list",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "page",
+              "value": "1"
+            },
+            {
+              "name": "page_size",
+              "value": "100"
+            },
+            {
+              "name": "sort",
+              "value": "created_at_desc"
+            },
+            {
+              "name": "category",
+              "value": "user_news"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        -96,
+        -112
+      ],
+      "id": "ce728578-4efb-41d5-81df-6c4d43fb4242",
+      "name": "세이브티커(커뮤니티)"
+    },
+    {
+      "parameters": {
+        "url": "=https://api.saveticker.com/api/news/detail/{{$json.id}}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1104,
+        -336
+      ],
+      "id": "7b840999-4292-4fbe-a3b5-8952db800615",
+      "name": "세이브티커 상세내역(뉴스)"
+    },
+    {
+      "parameters": {
+        "url": "=https://api.saveticker.com/api/community/detail/{{$json.id}}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1104,
+        -112
+      ],
+      "id": "92a45adb-1096-4046-a84d-d9a9112cfe82",
+      "name": "세이브티커 상세내역(커뮤니티)"
+    },
+    {
+      "parameters": {
+        "jsCode": "const list = items[0].json.news_list || [];\n\nreturn list.map(n => ({\n  json: {\n    id: n.id,\n    title: n.title,    \n    url: `https://www.saveticker.com/app/news/${n.id}`,\n    created_at: n.created_at\n  }\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        176,
+        -336
+      ],
+      "id": "1fc4b025-7ef1-4abf-845c-3d793ed646b0",
+      "name": "리스트 Id추출(뉴스)"
+    },
+    {
+      "parameters": {
+        "jsCode": "const list = items[0].json.posts || [];\n\nreturn list.map(n => ({\n  json: {\n    id: n.id,\n    title: n.title,\n    url: `https://www.saveticker.com/app/community/${n.id}`,\n    created_at: n.created_at\n  }\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        176,
+        -112
+      ],
+      "id": "f7946152-baf7-406f-8e95-331cac0a40ed",
+      "name": "리스트 Id추출(커뮤니티)"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const d = $json.post;\n\n// content 배열에서 type === \"text\" 인 것만 골라서 합치기\nlet textBlocks = [];\n\nif (Array.isArray(d.content)) {\n  for (const block of d.content) {\n    if (block.type === \"text\" && block.content.trim().length > 0) {\n      textBlocks.push(block.content.trim());\n    }\n  }\n}\n\nconst finalContent = textBlocks.join(\"\\n\");\n\n// 텍스트가 거의 없으면(이미지 카드 뉴스 등) 스킵\nif (!finalContent || finalContent.length < 20) {\n  return null;   // <-- null 로 변경!!\n}\n\nreturn {\n  json: {\n    source: \"saveticker_community\",\n    title: d.title,\n    url: `https://www.saveticker.com/app/community/${d.id}`,\n    content: finalContent,\n    created_at: d.created_at\n      ? new Date(d.created_at).toISOString()\n      : new Date().toISOString(),\n    crawled_at: new Date().toISOString()\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1536,
+        -112
+      ],
+      "id": "c0de3782-6ca1-4f23-b30b-a692d86cbeda",
+      "name": "json parse1"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1824,
+        -224
+      ],
+      "id": "18302f08-f5b8-4005-9cc5-806b5b7b5a0a",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8001/exists/news",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  items: $input.all().map(item => ({\n    source: 'saveticker_news',\n    find_key: item.json.id\n  }))\n}) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        384,
+        -336
+      ],
+      "id": "b157f076-cbde-45c7-ae0e-a7346a79921a",
+      "name": "중복제거"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $json.not_exists.map(x => ({ json: x }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        592,
+        -336
+      ],
+      "id": "6c7ceb65-8d38-41af-ba38-ee070db069fe",
+      "name": "중복제거 합치기"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8001/exists/news",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  items: $input.all().map(item => ({\n    source: 'saveticker_community',\n    find_key: item.json.id\n  }))\n}) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        384,
+        -112
+      ],
+      "id": "fb917fb3-8ba6-465e-abde-384d92e9bc16",
+      "name": "중복제거1"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $json.not_exists.map(x => ({ json: x }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        608,
+        -112
+      ],
+      "id": "b0793a97-4b63-4aa0-8626-d24bf22bd352",
+      "name": "중복제거 합치기1"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "json 합치기",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "크롤링 트리거": {
+      "main": [
+        [
+          {
+            "node": "세이브티커(뉴스)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "세이브티커(커뮤니티)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "json 합치기": {
+      "main": [
+        []
+      ]
+    },
+    "합치기": {
+      "main": [
+        [
+          {
+            "node": "디비 저장",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "json parse": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "세이브티커(뉴스)": {
+      "main": [
+        [
+          {
+            "node": "리스트 Id추출(뉴스)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "세이브티커(커뮤니티)": {
+      "main": [
+        [
+          {
+            "node": "리스트 Id추출(커뮤니티)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "세이브티커 상세내역(뉴스)": {
+      "main": [
+        [
+          {
+            "node": "json parse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "세이브티커 상세내역(커뮤니티)": {
+      "main": [
+        [
+          {
+            "node": "json parse1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "리스트 Id추출(뉴스)": {
+      "main": [
+        [
+          {
+            "node": "중복제거",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "리스트 Id추출(커뮤니티)": {
+      "main": [
+        [
+          {
+            "node": "중복제거1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "json parse1": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "합치기",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "중복제거": {
+      "main": [
+        [
+          {
+            "node": "중복제거 합치기",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "중복제거 합치기": {
+      "main": [
+        [
+          {
+            "node": "세이브티커 상세내역(뉴스)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "중복제거1": {
+      "main": [
+        [
+          {
+            "node": "중복제거 합치기1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "중복제거 합치기1": {
+      "main": [
+        [
+          {
+            "node": "세이브티커 상세내역(커뮤니티)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "9e0ceeaf-0a2f-40d0-ba04-b42fe76355f5",
+  "meta": {
+    "instanceId": "cbd77a7d07d359042ad424bdbba86f45c07a462e3dee272ac86946afcdcc906c"
+  },
+  "id": "PLyHSoO5F0S9HaCK",
+  "tags": []
+}
